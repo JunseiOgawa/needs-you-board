@@ -128,8 +128,8 @@ var NeedsYouPlugin = class extends import_obsidian.Plugin {
     this.registerView(VIEW, (leaf) => new BoardView(leaf, this));
     this.addSettingTab(new BoardSettings(this.app, this));
     this.addRibbonIcon("list-checks", TITLE, () => this.toggle());
-    this.addCommand({ id: "toggle", name: "\u958B\u304F\u30FB\u9589\u3058\u308B", callback: () => this.toggle() });
-    for (const p of PLACES) this.addCommand({ id: "open-" + p.id, name: p.label, callback: () => this.openAt(p.id) });
+    this.addCommand({ id: "toggle", name: `${TITLE}\u3092\u958B\u304F\u30FB\u9589\u3058\u308B`, callback: () => this.toggle() });
+    for (const p of PLACES) this.addCommand({ id: "open-" + p.id, name: `${TITLE}\u3092${p.label}`, callback: () => this.openAt(p.id) });
     this.statusBar = this.addStatusBarItem();
     this.statusBar.addClass("mod-clickable", "nyb-status");
     this.statusBar.setAttribute("aria-label", TITLE);

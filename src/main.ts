@@ -36,8 +36,8 @@ export default class NeedsYouPlugin extends Plugin {
 		this.addSettingTab(new BoardSettings(this.app, this));
 		this.addRibbonIcon("list-checks", TITLE, () => this.toggle());
 
-		this.addCommand({ id: "toggle", name: "開く・閉じる", callback: () => this.toggle() });
-		for (const p of PLACES) this.addCommand({ id: "open-" + p.id, name: p.label, callback: () => this.openAt(p.id) });
+		this.addCommand({ id: "toggle", name: `${TITLE}を開く・閉じる`, callback: () => this.toggle() });
+		for (const p of PLACES) this.addCommand({ id: "open-" + p.id, name: `${TITLE}を${p.label}`, callback: () => this.openAt(p.id) });
 
 		this.statusBar = this.addStatusBarItem();
 		this.statusBar.addClass("mod-clickable", "nyb-status");
