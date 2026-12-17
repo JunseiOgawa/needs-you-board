@@ -179,6 +179,23 @@ export default class NeedsYouPlugin extends Plugin {
 		}
 	}
 
+	/** 完了にして、押し間違いを戻せる通知を出す */
+	async finish(card: Card) {
+		const file = this.app.vault.getAbstractFileByPath(card.path);
+		if (!(file instanceof TFile)) return;
+		const message = doneMessage(await this.app.vault.cachedRead(file));
+		await this.setProp(card, "status", DONE);
+		const notice = new Notice(createFragment((f) => {
+			f.createDiv({ text: `「${card.title}」を完了にしました。` });
+			const row = f.createDiv({ cls: "nyb-notice" });
+			row.createEl("button", { text: "元に戻す" }).addEventListener("click", () => {
+				notice.hide();
+				void this.setProp(card, "status", card.status);
+			});
+			if (message) row.createEl("button", { text: "報告文をコピー" }).addEventListener("click", () => copy(message));
+		}), 8000);
+	}
+
 	async setProp(card: Card, key: "priority" | "status", value: string | number) {
 		const file = this.app.vault.getAbstractFileByPath(card.path);
 		if (!(file instanceof TFile)) return;
@@ -351,7 +368,8 @@ class BoardView extends ItemView {
 
 	private drawRow(pane: HTMLElement, card: Card, isCurrent: boolean) {
 		const isDone = card.status === DONE;
-		const row = pane.createEl("button", { cls: "nyb-row", attr: { "data-focus": card.path } });
+		const item = pane.createDiv({ cls: "nyb-item" });
+		const row = item.createEl("button", { cls: "nyb-row", attr: { "data-focus": card.path } });
 		row.toggleClass("is-done", isDone);
 		row.toggleClass("is-current", isCurrent && this.wide);
 		if (isCurrent && this.wide) row.setAttribute("aria-current", "true");
@@ -362,6 +380,12 @@ class BoardView extends ItemView {
 		if (card.product) foot.createSpan({ text: card.product });
 		if (card.status === "レビュー待ち") foot.createSpan({ text: card.status });
 		if (!isDone) drawTicks(foot, card);
+		const finish = item.createEl("button", {
+			cls: "nyb-finish clickable-icon",
+			attr: { "aria-label": isDone ? "やることに戻す" : "完了にする", "data-focus": "finish" + card.path },
+		});
+		setIcon(finish, isDone ? "rotate-ccw" : "check");
+		finish.addEventListener("click", () => void (isDone ? this.plugin.setProp(card, "status", "進行中") : this.plugin.finish(card)));
 		row.addEventListener("click", () => this.select(card.path));
 		row.addEventListener("contextmenu", (e) => { e.preventDefault(); this.cardMenu(card).showAtMouseEvent(e); });
 	}
@@ -423,7 +447,7 @@ class BoardView extends ItemView {
 			action("質問する", "sub", () => void this.plugin.ask(card));
 			action("完了にする", "main", () => {
 				this.selected = card.path;
-				void this.plugin.setProp(card, "status", DONE);
+				void this.plugin.finish(card);
 			}, card.tasks.length > 0 && card.tasks.every((t) => t.done));
 		}
 	}

@@ -63,11 +63,36 @@
 .nyb button.nyb-row.is-current {
 	background: var(--background-modifier-hover);
 }
+.nyb-item {
+	position: relative;
+}
+/* 題名と重ならないように、右上をボタンの分だけ空ける */
+.nyb-row .nyb-title {
+	padding-inline-end: var(--size-4-8);
+}
+.nyb .nyb-finish {
+	position: absolute;
+	inset-block-start: var(--size-4-2);
+	inset-inline-end: var(--size-4-3);
+	height: auto;
+	padding: var(--size-2-1) var(--size-2-3);
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+}
+.nyb .nyb-finish svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+.nyb .nyb-finish:hover {
+	color: var(--text-normal);
+}
 .nyb-title {
 	font-size: var(--font-ui-medium);
 	line-height: 1.4;
 	color: var(--text-normal);
 	overflow-wrap: anywhere;
+	text-wrap: pretty;
 }
 .nyb-next {
 	display: -webkit-box;
@@ -298,6 +323,12 @@
 .nyb summary:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: -2px;
+}
+
+.nyb-notice {
+	display: flex;
+	gap: var(--size-4-2);
+	margin-block-start: var(--size-4-2);
 }
 
 .nyb-status {

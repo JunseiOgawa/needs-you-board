@@ -289,6 +289,22 @@ var NeedsYouPlugin = class extends import_obsidian.Plugin {
       new import_obsidian.Notice("Agent Client \u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002\u30AB\u30FC\u30C9\u3092\u958B\u3044\u305F\u306E\u3067\u3001\u3044\u3064\u3082\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3067\u8CEA\u554F\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
     }
   }
+  /** 完了にして、押し間違いを戻せる通知を出す */
+  async finish(card) {
+    const file = this.app.vault.getAbstractFileByPath(card.path);
+    if (!(file instanceof import_obsidian.TFile)) return;
+    const message = doneMessage(await this.app.vault.cachedRead(file));
+    await this.setProp(card, "status", DONE);
+    const notice = new import_obsidian.Notice(createFragment((f) => {
+      f.createDiv({ text: `\u300C${card.title}\u300D\u3092\u5B8C\u4E86\u306B\u3057\u307E\u3057\u305F\u3002` });
+      const row = f.createDiv({ cls: "nyb-notice" });
+      row.createEl("button", { text: "\u5143\u306B\u623B\u3059" }).addEventListener("click", () => {
+        notice.hide();
+        void this.setProp(card, "status", card.status);
+      });
+      if (message) row.createEl("button", { text: "\u5831\u544A\u6587\u3092\u30B3\u30D4\u30FC" }).addEventListener("click", () => copy(message));
+    }), 8e3);
+  }
   async setProp(card, key, value) {
     const file = this.app.vault.getAbstractFileByPath(card.path);
     if (!(file instanceof import_obsidian.TFile)) return;
@@ -446,7 +462,8 @@ var BoardView = class extends import_obsidian.ItemView {
   }
   drawRow(pane, card, isCurrent) {
     const isDone = card.status === DONE;
-    const row = pane.createEl("button", { cls: "nyb-row", attr: { "data-focus": card.path } });
+    const item = pane.createDiv({ cls: "nyb-item" });
+    const row = item.createEl("button", { cls: "nyb-row", attr: { "data-focus": card.path } });
     row.toggleClass("is-done", isDone);
     row.toggleClass("is-current", isCurrent && this.wide);
     if (isCurrent && this.wide) row.setAttribute("aria-current", "true");
@@ -457,6 +474,12 @@ var BoardView = class extends import_obsidian.ItemView {
     if (card.product) foot.createSpan({ text: card.product });
     if (card.status === "\u30EC\u30D3\u30E5\u30FC\u5F85\u3061") foot.createSpan({ text: card.status });
     if (!isDone) drawTicks(foot, card);
+    const finish = item.createEl("button", {
+      cls: "nyb-finish clickable-icon",
+      attr: { "aria-label": isDone ? "\u3084\u308B\u3053\u3068\u306B\u623B\u3059" : "\u5B8C\u4E86\u306B\u3059\u308B", "data-focus": "finish" + card.path }
+    });
+    (0, import_obsidian.setIcon)(finish, isDone ? "rotate-ccw" : "check");
+    finish.addEventListener("click", () => void (isDone ? this.plugin.setProp(card, "status", "\u9032\u884C\u4E2D") : this.plugin.finish(card)));
     row.addEventListener("click", () => this.select(card.path));
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
@@ -516,7 +539,7 @@ var BoardView = class extends import_obsidian.ItemView {
       action("\u8CEA\u554F\u3059\u308B", "sub", () => void this.plugin.ask(card));
       action("\u5B8C\u4E86\u306B\u3059\u308B", "main", () => {
         this.selected = card.path;
-        void this.plugin.setProp(card, "status", DONE);
+        void this.plugin.finish(card);
       }, card.tasks.length > 0 && card.tasks.every((t) => t.done));
     }
   }
