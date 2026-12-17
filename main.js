@@ -100,6 +100,39 @@ function doneMessage(text) {
   const part = /^## 終わったら[ \t]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text)?.[1] ?? "";
   return part.split(/\r?\n/).filter((l) => /^\s*>/.test(l)).map((l) => l.replace(/^\s*>\s?/, "")).join("\n").trim();
 }
+function sections(text) {
+  const out = [{ heading: "", text: "" }];
+  let fence = "";
+  for (const line of body(text).split(/\r?\n/)) {
+    const f = FENCE.exec(line)?.[1];
+    if (fence) {
+      if (f && f[0] === fence[0] && f.length >= fence.length) fence = "";
+    } else if (f) {
+      fence = f;
+    } else if (/^## /.test(line)) {
+      out.push({ heading: line.slice(3).replace(/[*`]/g, "").trim(), text: "" });
+      continue;
+    }
+    const last = out[out.length - 1];
+    if (last) last.text += line + "\n";
+  }
+  return out.filter((s) => s.text.trim());
+}
+function fenceLinks(text) {
+  let fence = "";
+  return text.split("\n").map((line) => {
+    const f = FENCE.exec(line)?.[1];
+    if (fence) {
+      if (f && f[0] === fence[0] && f.length >= fence.length) fence = "";
+      return line;
+    }
+    if (f) {
+      fence = f;
+      return line;
+    }
+    return line.split(/(`+[^`]*`+)/).map((part, i) => i % 2 ? part : part.replace(/(^|[^<(["'=])(https?:\/\/[^\s<>"'`)\]、。，．「」『』（）【】［］〈〉《》｛｝！？：；]+)(?=[、。，．「」『』（）【】［］〈〉《》｛｝！？：；])/g, "$1<$2>")).join("");
+  }).join("\n");
+}
 
 // src/main.ts
 var VIEW = "needs-you-board";
@@ -182,12 +215,18 @@ var NeedsYouPlugin = class extends import_obsidian.Plugin {
     this.statusBar.empty();
     (0, import_obsidian.setIcon)(this.statusBar.createSpan({ cls: "nyb-status-icon" }), "list-checks");
     this.statusBar.createSpan({ text: `${TITLE} ${open.length}` });
-    this.statusBar.toggleClass("nyb-urgent", open.some((c) => c.priority === 1));
   }
   // ---- 場所 ----
   place() {
     const saved = this.app.loadLocalStorage("needs-you-board-place");
     return saved === "left" || saved === "bottom" ? saved : "right";
+  }
+  placeMenu() {
+    const menu = new import_obsidian.Menu();
+    for (const p of PLACES) {
+      menu.addItem((i) => i.setTitle(p.label).setIcon(p.icon).setChecked(this.place() === p.id).onClick(() => void this.openAt(p.id)));
+    }
+    return menu;
   }
   async openAt(place) {
     const ws = this.app.workspace;
@@ -282,14 +321,20 @@ function shrink(leaf) {
   items[0]?.setDimension?.(65);
   items[1]?.setDimension?.(35);
 }
+var WIDE = 640;
+var FOLDED = ["\u80CC\u666F", "\u7D42\u308F\u3063\u305F\u3089", "\u8CEA\u554F\u30E1\u30E2"];
 var BoardView = class extends import_obsidian.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
     this.navigation = false;
     // open や close は Obsidian の画面が内部で使う名前なので、ここの変数名にしない
-    this.expanded = /* @__PURE__ */ new Set();
+    this.selected = null;
     this.showDone = false;
+    this.folded = new Set(FOLDED);
+    this.scrolls = /* @__PURE__ */ new Map();
+    this.wide = false;
+    this.nextFocus = null;
     this.rendered = null;
     this.drawId = 0;
     this.icon = "list-checks";
@@ -302,12 +347,16 @@ var BoardView = class extends import_obsidian.ItemView {
   }
   async onOpen() {
     this.contentEl.addClass("nyb");
+    const saved = this.app.loadLocalStorage("needs-you-board-folded");
+    if (Array.isArray(saved)) this.folded = new Set(saved.filter((v) => typeof v === "string"));
     this.registerDomEvent(this.contentEl, "click", (e) => {
       const a = e.target.closest("a.internal-link");
       if (!a) return;
       e.preventDefault();
-      const path = a.closest("[data-path]")?.dataset.path ?? "";
-      void this.app.workspace.openLinkText(a.getAttribute("data-href") ?? "", path, "tab");
+      void this.app.workspace.openLinkText(a.getAttribute("data-href") ?? "", this.selected ?? "", "tab");
+    });
+    this.registerDomEvent(this.contentEl, "keydown", (e) => {
+      if (e.key === "Escape" && this.selected && !this.wide) this.select(null);
     });
     await this.draw();
   }
@@ -316,123 +365,162 @@ var BoardView = class extends import_obsidian.ItemView {
     this.rendered?.unload();
     this.rendered = null;
   }
+  onResize() {
+    if (this.contentEl.clientWidth >= WIDE !== this.wide) void this.draw();
+  }
+  select(path) {
+    this.nextFocus = path ? "detail" : this.selected;
+    if (path) this.scrolls.delete("detail");
+    this.selected = path;
+    void this.draw();
+  }
   async draw() {
     const id = ++this.drawId;
-    const open = sortOpen(this.plugin.cards);
-    const done = sortDone(this.plugin.cards);
     const component = new import_obsidian.Component();
     component.load();
+    this.wide = this.contentEl.clientWidth >= WIDE;
+    const open = sortOpen(this.plugin.cards);
+    const done = sortDone(this.plugin.cards);
+    const picked = this.plugin.cards.find((c) => c.path === this.selected);
+    if (!picked) this.selected = null;
+    const current = picked ?? (this.wide ? open[0] : void 0);
     const root = createDiv({ cls: "nyb-root" });
-    this.drawHeader(root, open.length);
-    const list = root.createDiv({ cls: "nyb-list" });
-    for (const card of open) await this.drawCard(list, card, component);
-    if (!open.length) this.drawEmpty(list);
-    if (done.length) await this.drawDone(root, done, component);
+    root.toggleClass("is-wide", this.wide);
+    if (this.wide || !current) this.drawList(root, open, done, current);
+    if (current) {
+      const pane = root.createDiv({ cls: "nyb-detail", attr: { "data-scroll": "detail", "data-focus": "detail", tabindex: "-1" } });
+      try {
+        await this.drawDetail(pane, current, component);
+      } catch (e) {
+        console.error("needs-you-board", e);
+        pane.createDiv({ cls: "nyb-empty", text: "\u3053\u306E\u30AB\u30FC\u30C9\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30CE\u30FC\u30C8\u3092\u958B\u3044\u3066\u4E2D\u8EAB\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002" });
+      }
+    }
     if (id !== this.drawId) {
       component.unload();
       return;
     }
-    const scroll = this.contentEl.scrollTop;
-    const focus = this.contentEl.contains(document.activeElement) ? document.activeElement.dataset.focus : void 0;
+    this.contentEl.querySelectorAll("[data-scroll]").forEach((el) => this.scrolls.set(el.dataset.scroll ?? "", el.scrollTop));
+    if (this.nextFocus === "detail") this.scrolls.delete("detail");
+    const active = this.contentEl.contains(document.activeElement) ? document.activeElement.dataset.focus : void 0;
+    const focus = this.nextFocus ?? active;
+    this.nextFocus = null;
     this.rendered?.unload();
     this.rendered = component;
     this.contentEl.empty();
     this.contentEl.append(root);
-    this.contentEl.scrollTop = scroll;
-    if (focus) this.contentEl.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
-  }
-  drawHeader(root, count) {
-    const head = root.createDiv({ cls: "nyb-head" });
-    head.createSpan({ cls: "nyb-head-title", text: TITLE });
-    head.createSpan({ cls: "nyb-count", text: String(count) });
-    const tools = head.createDiv({ cls: "nyb-tools" });
-    for (const p of PLACES) {
-      const b = tools.createEl("button", { cls: "clickable-icon", attr: { "aria-label": p.label } });
-      (0, import_obsidian.setIcon)(b, p.icon);
-      b.addEventListener("click", () => void this.plugin.openAt(p.id));
-    }
-  }
-  drawEmpty(list) {
-    const { folder } = this.plugin.settings;
-    const found = this.app.vault.getAbstractFileByPath(folder) instanceof import_obsidian.TFolder;
-    list.createDiv({
-      cls: "nyb-empty",
-      text: found ? "\u4ECA\u3084\u308B\u3053\u3068\u306F\u3042\u308A\u307E\u305B\u3093\u3002" : `\u30AB\u30FC\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\uFF08${folder}\uFF09\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u6700\u521D\u306E\u30AB\u30FC\u30C9\u3092\u7F6E\u304F\u3068\u3001\u3053\u3053\u306B\u51FA\u307E\u3059\u3002`
+    root.querySelectorAll("[data-scroll]").forEach((el) => {
+      el.scrollTop = this.scrolls.get(el.dataset.scroll ?? "") ?? 0;
     });
+    if (focus) root.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
-  async drawDone(root, done, component) {
-    const button = root.createEl("button", { cls: "nyb-done-toggle", attr: { "aria-expanded": String(this.showDone), "data-focus": "done" } });
-    (0, import_obsidian.setIcon)(button.createSpan(), this.showDone ? "chevron-down" : "chevron-right");
+  // ---- 一覧 ----
+  drawList(root, open, done, current) {
+    const pane = root.createDiv({ cls: "nyb-list", attr: { "data-scroll": "list" } });
+    const place = pane.createEl("button", { cls: "nyb-place clickable-icon", attr: { "aria-label": "\u7F6E\u304D\u5834\u6240\u3092\u5909\u3048\u308B", "data-focus": "place" } });
+    (0, import_obsidian.setIcon)(place, "panel-right");
+    place.addEventListener("click", (e) => this.plugin.placeMenu().showAtMouseEvent(e));
+    for (const p of [1, 2, 3]) {
+      const group = open.filter((c) => c.priority === p);
+      if (!group.length) continue;
+      pane.createEl("h3", { cls: "nyb-group", text: PRIORITY_LABEL[p] });
+      for (const card of group) this.drawRow(pane, card, card === current);
+    }
+    if (!open.length) {
+      const { folder } = this.plugin.settings;
+      const found = this.app.vault.getAbstractFileByPath(folder) instanceof import_obsidian.TFolder;
+      pane.createDiv({
+        cls: "nyb-empty",
+        text: found ? "\u4ECA\u3084\u308B\u3053\u3068\u306F\u3042\u308A\u307E\u305B\u3093\u3002" : `\u30AB\u30FC\u30C9\u306E\u30D5\u30A9\u30EB\u30C0\uFF08${folder}\uFF09\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u6700\u521D\u306E\u30AB\u30FC\u30C9\u3092\u7F6E\u304F\u3068\u3001\u3053\u3053\u306B\u51FA\u307E\u3059\u3002`
+      });
+    }
+    if (!done.length) return;
+    const button = pane.createEl("button", { cls: "nyb-group nyb-done-toggle", attr: { "aria-expanded": String(this.showDone), "data-focus": "done" } });
     button.createSpan({ text: `\u5B8C\u4E86 ${done.length}` });
+    (0, import_obsidian.setIcon)(button.createSpan(), this.showDone ? "chevron-down" : "chevron-right");
     button.addEventListener("click", () => {
       this.showDone = !this.showDone;
       void this.draw();
     });
-    if (!this.showDone) return;
-    const list = root.createDiv({ cls: "nyb-list nyb-list-done" });
-    for (const card of done.slice(0, 30)) await this.drawCard(list, card, component);
+    if (this.showDone) for (const card of done.slice(0, 30)) this.drawRow(pane, card, card === current);
   }
-  async drawCard(list, card, component) {
-    const isOpen = this.expanded.has(card.path);
-    const el = list.createDiv({ cls: `nyb-card nyb-p${card.priority}`, attr: { "data-path": card.path } });
-    el.toggleClass("is-open", isOpen);
-    const row = el.createEl("button", { cls: "nyb-row", attr: { "aria-expanded": String(isOpen), "data-focus": card.path } });
-    const meta = row.createDiv({ cls: "nyb-meta" });
-    if (card.product) meta.createSpan({ cls: "nyb-product", text: card.product });
-    if (card.status !== DONE) meta.createSpan({ cls: "nyb-priority", text: PRIORITY_LABEL[card.priority] });
-    if (card.status !== "\u672A\u7740\u624B" && card.status !== DONE) meta.createSpan({ text: card.status });
-    const finished = card.tasks.filter((t) => t.done).length;
-    if (card.tasks.length) meta.createSpan({ cls: "nyb-progress", text: `${finished}/${card.tasks.length}` });
+  drawRow(pane, card, isCurrent) {
+    const isDone = card.status === DONE;
+    const row = pane.createEl("button", { cls: "nyb-row", attr: { "data-focus": card.path } });
+    row.toggleClass("is-done", isDone);
+    row.toggleClass("is-current", isCurrent && this.wide);
+    if (isCurrent && this.wide) row.setAttribute("aria-current", "true");
     row.createDiv({ cls: "nyb-title", text: card.title });
     const next = nextStep(card);
-    if (next && !isOpen && card.status !== DONE) row.createDiv({ cls: "nyb-next", text: next });
-    row.addEventListener("click", () => {
-      if (isOpen) this.expanded.delete(card.path);
-      else this.expanded.add(card.path);
-      void this.draw();
-    });
+    if (next && !isDone) row.createDiv({ cls: "nyb-next", text: next });
+    const foot = row.createDiv({ cls: "nyb-foot" });
+    if (card.product) foot.createSpan({ text: card.product });
+    if (card.status === "\u30EC\u30D3\u30E5\u30FC\u5F85\u3061") foot.createSpan({ text: card.status });
+    if (!isDone) drawTicks(foot, card);
+    row.addEventListener("click", () => this.select(card.path));
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      this.menu(card).showAtMouseEvent(e);
+      this.cardMenu(card).showAtMouseEvent(e);
     });
-    if (!isOpen) return;
-    try {
-      await this.drawBody(el, card, component);
-    } catch (e) {
-      console.error("needs-you-board", e);
-      el.createDiv({ cls: "nyb-empty", text: "\u3053\u306E\u30AB\u30FC\u30C9\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u300C\u30CE\u30FC\u30C8\u3067\u958B\u304F\u300D\u3067\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002" });
-    }
   }
-  async drawBody(el, card, component) {
+  // ---- 詳細 ----
+  async drawDetail(pane, card, component) {
     const file = this.app.vault.getAbstractFileByPath(card.path);
     if (!(file instanceof import_obsidian.TFile)) return;
     const text = await this.app.vault.cachedRead(file);
-    const bar = el.createDiv({ cls: "nyb-actions" });
-    const action = (icon, label, run, cta = false) => {
-      const b = bar.createEl("button", { cls: cta ? "mod-cta" : "", attr: { "data-focus": card.path + label } });
-      (0, import_obsidian.setIcon)(b.createSpan(), icon);
-      b.createSpan({ text: label });
-      b.addEventListener("click", run);
-      return b;
-    };
-    action("message-circle", "\u8CEA\u554F\u3059\u308B", () => void this.plugin.ask(card));
-    const allDone = card.tasks.length > 0 && card.tasks.every((t) => t.done);
-    if (card.status === DONE) action("rotate-ccw", "\u623B\u3059", () => void this.plugin.setProp(card, "status", "\u9032\u884C\u4E2D"));
-    else action("check", "\u5B8C\u4E86\u306B\u3059\u308B", () => void this.plugin.setProp(card, "status", DONE), allDone);
-    const message = doneMessage(text);
-    if (message) {
-      action("copy", "\u5831\u544A\u6587\u3092\u30B3\u30D4\u30FC", () => {
-        void navigator.clipboard.writeText(message).then(
-          () => new import_obsidian.Notice("\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\u3002\u5143\u306E\u4F1A\u8A71\u306B\u8CBC\u3063\u3066\u304F\u3060\u3055\u3044\u3002"),
-          () => new import_obsidian.Notice("\u30B3\u30D4\u30FC\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002")
-        );
-      });
+    const isDone = card.status === DONE;
+    const top = pane.createDiv({ cls: "nyb-top" });
+    if (!this.wide) {
+      const back = top.createEl("button", { cls: "nyb-back clickable-icon", attr: { "data-focus": "back" } });
+      (0, import_obsidian.setIcon)(back.createSpan(), "chevron-left");
+      back.createSpan({ text: "\u4E00\u89A7" });
+      back.addEventListener("click", () => this.select(null));
     }
-    const more = bar.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "\u305D\u306E\u4ED6", "data-focus": card.path + "more" } });
+    const more = top.createEl("button", { cls: "nyb-more clickable-icon", attr: { "aria-label": "\u512A\u5148\u5EA6\u30FB\u72B6\u614B\u3092\u5909\u3048\u308B", "data-focus": "more" } });
     (0, import_obsidian.setIcon)(more, "more-horizontal");
-    more.addEventListener("click", (e) => this.menu(card).showAtMouseEvent(e));
-    const content = el.createDiv({ cls: "nyb-body markdown-rendered" });
-    await import_obsidian.MarkdownRenderer.render(this.app, body(text), content, card.path, component);
+    more.addEventListener("click", (e) => this.cardMenu(card).showAtMouseEvent(e));
+    const article = pane.createDiv({ cls: "nyb-article" });
+    article.createEl("h2", { cls: "nyb-heading", text: card.title });
+    const foot = article.createDiv({ cls: "nyb-foot" });
+    if (card.product) foot.createSpan({ text: card.product });
+    foot.createSpan({ text: isDone ? DONE : PRIORITY_LABEL[card.priority] });
+    if (card.status === "\u30EC\u30D3\u30E5\u30FC\u5F85\u3061") foot.createSpan({ text: card.status });
+    drawTicks(foot, card);
+    const content = article.createDiv({ cls: "nyb-body markdown-rendered" });
+    for (const section of sections(text)) {
+      let target = content;
+      if (section.heading) {
+        const details = content.createEl("details", { cls: "nyb-section" });
+        details.open = !this.folded.has(section.heading);
+        details.createEl("summary", { text: section.heading });
+        details.addEventListener("toggle", () => {
+          if (details.open) this.folded.delete(section.heading);
+          else this.folded.add(section.heading);
+          this.app.saveLocalStorage("needs-you-board-folded", [...this.folded]);
+        });
+        target = details.createDiv();
+      }
+      await import_obsidian.MarkdownRenderer.render(this.app, fenceLinks(section.text), target, card.path, component);
+    }
+    this.bindTasks(content, card, file);
+    const bar = pane.createDiv({ cls: "nyb-bar" });
+    const action = (label, focus, run, cta = false) => {
+      const b = bar.createEl("button", { text: label, cls: cta ? "mod-cta" : "", attr: { "data-focus": focus } });
+      b.addEventListener("click", run);
+    };
+    const message = doneMessage(text);
+    if (isDone) {
+      if (message) action("\u5831\u544A\u6587\u3092\u30B3\u30D4\u30FC", "main", () => copy(message), true);
+      action("\u623B\u3059", "sub", () => void this.plugin.setProp(card, "status", "\u9032\u884C\u4E2D"));
+    } else {
+      action("\u8CEA\u554F\u3059\u308B", "sub", () => void this.plugin.ask(card));
+      action("\u5B8C\u4E86\u306B\u3059\u308B", "main", () => {
+        this.selected = card.path;
+        void this.plugin.setProp(card, "status", DONE);
+      }, card.tasks.length > 0 && card.tasks.every((t) => t.done));
+    }
+  }
+  bindTasks(content, card, file) {
     const boxes = Array.from(content.querySelectorAll("input.task-list-item-checkbox"));
     boxes.forEach((box, i) => {
       const task = card.tasks[i];
@@ -440,7 +528,7 @@ var BoardView = class extends import_obsidian.ItemView {
         box.disabled = true;
         return;
       }
-      box.dataset.focus = `${card.path}#${i}`;
+      box.dataset.focus = `task${i}`;
       box.addEventListener("click", (e) => {
         e.stopPropagation();
         let stale = false;
@@ -456,12 +544,18 @@ var BoardView = class extends import_obsidian.ItemView {
       });
     });
   }
-  menu(card) {
+  cardMenu(card) {
     const menu = new import_obsidian.Menu();
-    menu.addItem((i) => i.setTitle("\u30CE\u30FC\u30C8\u3067\u958B\u304F").setIcon("file-text").onClick(() => void this.plugin.openNote(card.path)));
+    menu.addItem((i) => i.setTitle("\u30CE\u30FC\u30C8\u3092\u958B\u304F").setIcon("file-text").onClick(() => void this.plugin.openNote(card.path)));
+    menu.addItem((i) => i.setTitle("\u5831\u544A\u6587\u3092\u30B3\u30D4\u30FC").setIcon("copy").onClick(async () => {
+      const file = this.app.vault.getAbstractFileByPath(card.path);
+      const message = file instanceof import_obsidian.TFile ? doneMessage(await this.app.vault.cachedRead(file)) : "";
+      if (message) copy(message);
+      else new import_obsidian.Notice("\u3053\u306E\u30AB\u30FC\u30C9\u306B\u306F\u5831\u544A\u6587\u304C\u3042\u308A\u307E\u305B\u3093\u3002");
+    }));
     menu.addSeparator();
     for (const p of [1, 2, 3]) {
-      menu.addItem((i) => i.setTitle(`\u512A\u5148\u5EA6: ${PRIORITY_LABEL[p]}`).setChecked(card.priority === p).onClick(() => void this.plugin.setProp(card, "priority", p)));
+      menu.addItem((i) => i.setTitle(PRIORITY_LABEL[p] ?? "").setChecked(card.priority === p).onClick(() => void this.plugin.setProp(card, "priority", p)));
     }
     menu.addSeparator();
     for (const s of STATUSES) {
@@ -470,6 +564,18 @@ var BoardView = class extends import_obsidian.ItemView {
     return menu;
   }
 };
+function drawTicks(el, card) {
+  if (!card.tasks.length) return;
+  const done = card.tasks.filter((t) => t.done).length;
+  const ticks = el.createSpan({ cls: "nyb-ticks", attr: { role: "img", "aria-label": `${card.tasks.length}\u500B\u306E\u3046\u3061${done}\u500B\u304C\u7D42\u308F\u308A` } });
+  for (const t of card.tasks) ticks.createSpan({ cls: t.done ? "is-done" : "" });
+}
+function copy(text) {
+  void navigator.clipboard.writeText(text).then(
+    () => new import_obsidian.Notice("\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\u3002\u5143\u306E\u4F1A\u8A71\u306B\u8CBC\u3063\u3066\u304F\u3060\u3055\u3044\u3002"),
+    () => new import_obsidian.Notice("\u30B3\u30D4\u30FC\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002")
+  );
+}
 var BoardSettings = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);

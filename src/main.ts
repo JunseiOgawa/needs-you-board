@@ -3,7 +3,7 @@ import {
 	TFile, TFolder, WorkspaceLeaf, debounce, normalizePath, setIcon,
 } from "obsidian";
 import {
-	Card, DONE, PRIORITY_LABEL, STATUSES, body, doneMessage, nextStep, sortDone, sortOpen, toCard, toggleTask,
+	Card, DONE, PRIORITY_LABEL, STATUSES, doneMessage, fenceLinks, nextStep, sections, sortDone, sortOpen, toCard, toggleTask,
 } from "./cards";
 
 const VIEW = "needs-you-board";
@@ -98,7 +98,6 @@ export default class NeedsYouPlugin extends Plugin {
 		this.statusBar.empty();
 		setIcon(this.statusBar.createSpan({ cls: "nyb-status-icon" }), "list-checks");
 		this.statusBar.createSpan({ text: `${TITLE} ${open.length}` });
-		this.statusBar.toggleClass("nyb-urgent", open.some((c) => c.priority === 1));
 	}
 
 	// ---- 場所 ----
@@ -106,6 +105,14 @@ export default class NeedsYouPlugin extends Plugin {
 	private place(): Place {
 		const saved: unknown = this.app.loadLocalStorage("needs-you-board-place");
 		return saved === "left" || saved === "bottom" ? saved : "right";
+	}
+
+	placeMenu(): Menu {
+		const menu = new Menu();
+		for (const p of PLACES) {
+			menu.addItem((i) => i.setTitle(p.label).setIcon(p.icon).setChecked(this.place() === p.id).onClick(() => void this.openAt(p.id)));
+		}
+		return menu;
 	}
 
 	async openAt(place: Place) {
@@ -212,11 +219,20 @@ function shrink(leaf: WorkspaceLeaf) {
 	items[1]?.setDimension?.(35);
 }
 
+/** 一覧と詳細を横に並べる幅 */
+const WIDE = 640;
+/** 最初は閉じておく見出し。手順を先に読めるようにする */
+const FOLDED = ["背景", "終わったら", "質問メモ"];
+
 class BoardView extends ItemView {
 	navigation = false;
 	// open や close は Obsidian の画面が内部で使う名前なので、ここの変数名にしない
-	private expanded = new Set<string>();
+	private selected: string | null = null;
 	private showDone = false;
+	private folded = new Set(FOLDED);
+	private scrolls = new Map<string, number>();
+	private wide = false;
+	private nextFocus: string | null = null;
 	private rendered: Component | null = null;
 	private drawId = 0;
 
@@ -230,12 +246,16 @@ class BoardView extends ItemView {
 
 	async onOpen() {
 		this.contentEl.addClass("nyb");
+		const saved: unknown = this.app.loadLocalStorage("needs-you-board-folded");
+		if (Array.isArray(saved)) this.folded = new Set(saved.filter((v): v is string => typeof v === "string"));
 		this.registerDomEvent(this.contentEl, "click", (e) => {
 			const a = (e.target as HTMLElement).closest("a.internal-link");
 			if (!a) return;
 			e.preventDefault();
-			const path = a.closest<HTMLElement>("[data-path]")?.dataset.path ?? "";
-			void this.app.workspace.openLinkText(a.getAttribute("data-href") ?? "", path, "tab");
+			void this.app.workspace.openLinkText(a.getAttribute("data-href") ?? "", this.selected ?? "", "tab");
+		});
+		this.registerDomEvent(this.contentEl, "keydown", (e) => {
+			if (e.key === "Escape" && this.selected && !this.wide) this.select(null);
 		});
 		await this.draw();
 	}
@@ -246,127 +266,169 @@ class BoardView extends ItemView {
 		this.rendered = null;
 	}
 
+	onResize() {
+		if (this.contentEl.clientWidth >= WIDE !== this.wide) void this.draw();
+	}
+
+	private select(path: string | null) {
+		this.nextFocus = path ? "detail" : this.selected;
+		if (path) this.scrolls.delete("detail");
+		this.selected = path;
+		void this.draw();
+	}
+
 	async draw() {
 		const id = ++this.drawId;
-		const open = sortOpen(this.plugin.cards);
-		const done = sortDone(this.plugin.cards);
 		const component = new Component();
 		component.load();
+		this.wide = this.contentEl.clientWidth >= WIDE;
+		const open = sortOpen(this.plugin.cards);
+		const done = sortDone(this.plugin.cards);
+		const picked = this.plugin.cards.find((c) => c.path === this.selected);
+		if (!picked) this.selected = null;
+		const current = picked ?? (this.wide ? open[0] : undefined);
 
 		// 先に画面の外で組み立てて、差し替えるときのちらつきを防ぐ
 		const root = createDiv({ cls: "nyb-root" });
-		this.drawHeader(root, open.length);
-		const list = root.createDiv({ cls: "nyb-list" });
-		for (const card of open) await this.drawCard(list, card, component);
-		if (!open.length) this.drawEmpty(list);
-		if (done.length) await this.drawDone(root, done, component);
-
+		root.toggleClass("is-wide", this.wide);
+		if (this.wide || !current) this.drawList(root, open, done, current);
+		if (current) {
+			const pane = root.createDiv({ cls: "nyb-detail", attr: { "data-scroll": "detail", "data-focus": "detail", tabindex: "-1" } });
+			try {
+				await this.drawDetail(pane, current, component);
+			} catch (e) {
+				console.error("needs-you-board", e);
+				pane.createDiv({ cls: "nyb-empty", text: "このカードを表示できませんでした。ノートを開いて中身を確認してください。" });
+			}
+		}
 		if (id !== this.drawId) {
 			component.unload();
 			return;
 		}
-		const scroll = this.contentEl.scrollTop;
-		const focus = this.contentEl.contains(document.activeElement)
-			? (document.activeElement as HTMLElement).dataset.focus : undefined;
+
+		this.contentEl.querySelectorAll<HTMLElement>("[data-scroll]").forEach((el) => this.scrolls.set(el.dataset.scroll ?? "", el.scrollTop));
+		if (this.nextFocus === "detail") this.scrolls.delete("detail");
+		const active = this.contentEl.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focus : undefined;
+		const focus = this.nextFocus ?? active;
+		this.nextFocus = null;
 		this.rendered?.unload();
 		this.rendered = component;
 		this.contentEl.empty();
 		this.contentEl.append(root);
-		this.contentEl.scrollTop = scroll;
-		if (focus) this.contentEl.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+		root.querySelectorAll<HTMLElement>("[data-scroll]").forEach((el) => { el.scrollTop = this.scrolls.get(el.dataset.scroll ?? "") ?? 0; });
+		if (focus) root.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 	}
 
-	private drawHeader(root: HTMLElement, count: number) {
-		const head = root.createDiv({ cls: "nyb-head" });
-		head.createSpan({ cls: "nyb-head-title", text: TITLE });
-		head.createSpan({ cls: "nyb-count", text: String(count) });
-		const tools = head.createDiv({ cls: "nyb-tools" });
-		for (const p of PLACES) {
-			const b = tools.createEl("button", { cls: "clickable-icon", attr: { "aria-label": p.label } });
-			setIcon(b, p.icon);
-			b.addEventListener("click", () => void this.plugin.openAt(p.id));
+	// ---- 一覧 ----
+
+	private drawList(root: HTMLElement, open: Card[], done: Card[], current?: Card) {
+		const pane = root.createDiv({ cls: "nyb-list", attr: { "data-scroll": "list" } });
+		const place = pane.createEl("button", { cls: "nyb-place clickable-icon", attr: { "aria-label": "置き場所を変える", "data-focus": "place" } });
+		setIcon(place, "panel-right");
+		place.addEventListener("click", (e) => this.plugin.placeMenu().showAtMouseEvent(e));
+
+		for (const p of [1, 2, 3] as const) {
+			const group = open.filter((c) => c.priority === p);
+			if (!group.length) continue;
+			pane.createEl("h3", { cls: "nyb-group", text: PRIORITY_LABEL[p] });
+			for (const card of group) this.drawRow(pane, card, card === current);
 		}
-	}
-
-	private drawEmpty(list: HTMLElement) {
-		const { folder } = this.plugin.settings;
-		const found = this.app.vault.getAbstractFileByPath(folder) instanceof TFolder;
-		list.createDiv({
-			cls: "nyb-empty",
-			text: found ? "今やることはありません。" : `カードのフォルダ（${folder}）がまだありません。エージェントが最初のカードを置くと、ここに出ます。`,
-		});
-	}
-
-	private async drawDone(root: HTMLElement, done: Card[], component: Component) {
-		const button = root.createEl("button", { cls: "nyb-done-toggle", attr: { "aria-expanded": String(this.showDone), "data-focus": "done" } });
-		setIcon(button.createSpan(), this.showDone ? "chevron-down" : "chevron-right");
+		if (!open.length) {
+			const { folder } = this.plugin.settings;
+			const found = this.app.vault.getAbstractFileByPath(folder) instanceof TFolder;
+			pane.createDiv({
+				cls: "nyb-empty",
+				text: found ? "今やることはありません。" : `カードのフォルダ（${folder}）がまだありません。エージェントが最初のカードを置くと、ここに出ます。`,
+			});
+		}
+		if (!done.length) return;
+		const button = pane.createEl("button", { cls: "nyb-group nyb-done-toggle", attr: { "aria-expanded": String(this.showDone), "data-focus": "done" } });
 		button.createSpan({ text: `完了 ${done.length}` });
+		setIcon(button.createSpan(), this.showDone ? "chevron-down" : "chevron-right");
 		button.addEventListener("click", () => { this.showDone = !this.showDone; void this.draw(); });
-		if (!this.showDone) return;
-		const list = root.createDiv({ cls: "nyb-list nyb-list-done" });
-		for (const card of done.slice(0, 30)) await this.drawCard(list, card, component);
+		if (this.showDone) for (const card of done.slice(0, 30)) this.drawRow(pane, card, card === current);
 	}
 
-	private async drawCard(list: HTMLElement, card: Card, component: Component) {
-		const isOpen = this.expanded.has(card.path);
-		const el = list.createDiv({ cls: `nyb-card nyb-p${card.priority}`, attr: { "data-path": card.path } });
-		el.toggleClass("is-open", isOpen);
-
-		const row = el.createEl("button", { cls: "nyb-row", attr: { "aria-expanded": String(isOpen), "data-focus": card.path } });
-		const meta = row.createDiv({ cls: "nyb-meta" });
-		if (card.product) meta.createSpan({ cls: "nyb-product", text: card.product });
-		if (card.status !== DONE) meta.createSpan({ cls: "nyb-priority", text: PRIORITY_LABEL[card.priority] });
-		if (card.status !== "未着手" && card.status !== DONE) meta.createSpan({ text: card.status });
-		const finished = card.tasks.filter((t) => t.done).length;
-		if (card.tasks.length) meta.createSpan({ cls: "nyb-progress", text: `${finished}/${card.tasks.length}` });
+	private drawRow(pane: HTMLElement, card: Card, isCurrent: boolean) {
+		const isDone = card.status === DONE;
+		const row = pane.createEl("button", { cls: "nyb-row", attr: { "data-focus": card.path } });
+		row.toggleClass("is-done", isDone);
+		row.toggleClass("is-current", isCurrent && this.wide);
+		if (isCurrent && this.wide) row.setAttribute("aria-current", "true");
 		row.createDiv({ cls: "nyb-title", text: card.title });
 		const next = nextStep(card);
-		if (next && !isOpen && card.status !== DONE) row.createDiv({ cls: "nyb-next", text: next });
-		row.addEventListener("click", () => {
-			if (isOpen) this.expanded.delete(card.path); else this.expanded.add(card.path);
-			void this.draw();
-		});
-		row.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(card).showAtMouseEvent(e); });
-		if (!isOpen) return;
-		try {
-			await this.drawBody(el, card, component);
-		} catch (e) {
-			console.error("needs-you-board", e);
-			el.createDiv({ cls: "nyb-empty", text: "このカードを表示できませんでした。「ノートで開く」で確認してください。" });
-		}
+		if (next && !isDone) row.createDiv({ cls: "nyb-next", text: next });
+		const foot = row.createDiv({ cls: "nyb-foot" });
+		if (card.product) foot.createSpan({ text: card.product });
+		if (card.status === "レビュー待ち") foot.createSpan({ text: card.status });
+		if (!isDone) drawTicks(foot, card);
+		row.addEventListener("click", () => this.select(card.path));
+		row.addEventListener("contextmenu", (e) => { e.preventDefault(); this.cardMenu(card).showAtMouseEvent(e); });
 	}
 
-	private async drawBody(el: HTMLElement, card: Card, component: Component) {
+	// ---- 詳細 ----
+
+	private async drawDetail(pane: HTMLElement, card: Card, component: Component) {
 		const file = this.app.vault.getAbstractFileByPath(card.path);
 		if (!(file instanceof TFile)) return;
 		const text = await this.app.vault.cachedRead(file);
+		const isDone = card.status === DONE;
 
-		const bar = el.createDiv({ cls: "nyb-actions" });
-		const action = (icon: string, label: string, run: () => void, cta = false) => {
-			const b = bar.createEl("button", { cls: cta ? "mod-cta" : "", attr: { "data-focus": card.path + label } });
-			setIcon(b.createSpan(), icon);
-			b.createSpan({ text: label });
-			b.addEventListener("click", run);
-			return b;
-		};
-		action("message-circle", "質問する", () => void this.plugin.ask(card));
-		const allDone = card.tasks.length > 0 && card.tasks.every((t) => t.done);
-		if (card.status === DONE) action("rotate-ccw", "戻す", () => void this.plugin.setProp(card, "status", "進行中"));
-		else action("check", "完了にする", () => void this.plugin.setProp(card, "status", DONE), allDone);
-		const message = doneMessage(text);
-		if (message) {
-			action("copy", "報告文をコピー", () => {
-				void navigator.clipboard.writeText(message).then(
-					() => new Notice("コピーしました。元の会話に貼ってください。"),
-					() => new Notice("コピーできませんでした。"));
-			});
+		const top = pane.createDiv({ cls: "nyb-top" });
+		if (!this.wide) {
+			const back = top.createEl("button", { cls: "nyb-back clickable-icon", attr: { "data-focus": "back" } });
+			setIcon(back.createSpan(), "chevron-left");
+			back.createSpan({ text: "一覧" });
+			back.addEventListener("click", () => this.select(null));
 		}
-		const more = bar.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "その他", "data-focus": card.path + "more" } });
+		const more = top.createEl("button", { cls: "nyb-more clickable-icon", attr: { "aria-label": "優先度・状態を変える", "data-focus": "more" } });
 		setIcon(more, "more-horizontal");
-		more.addEventListener("click", (e) => this.menu(card).showAtMouseEvent(e));
+		more.addEventListener("click", (e) => this.cardMenu(card).showAtMouseEvent(e));
 
-		const content = el.createDiv({ cls: "nyb-body markdown-rendered" });
-		await MarkdownRenderer.render(this.app, body(text), content, card.path, component);
+		const article = pane.createDiv({ cls: "nyb-article" });
+		article.createEl("h2", { cls: "nyb-heading", text: card.title });
+		const foot = article.createDiv({ cls: "nyb-foot" });
+		if (card.product) foot.createSpan({ text: card.product });
+		foot.createSpan({ text: isDone ? DONE : PRIORITY_LABEL[card.priority] });
+		if (card.status === "レビュー待ち") foot.createSpan({ text: card.status });
+		drawTicks(foot, card);
+
+		const content = article.createDiv({ cls: "nyb-body markdown-rendered" });
+		for (const section of sections(text)) {
+			let target: HTMLElement = content;
+			if (section.heading) {
+				const details = content.createEl("details", { cls: "nyb-section" });
+				details.open = !this.folded.has(section.heading);
+				details.createEl("summary", { text: section.heading });
+				details.addEventListener("toggle", () => {
+					if (details.open) this.folded.delete(section.heading); else this.folded.add(section.heading);
+					this.app.saveLocalStorage("needs-you-board-folded", [...this.folded]);
+				});
+				target = details.createDiv();
+			}
+			await MarkdownRenderer.render(this.app, fenceLinks(section.text), target, card.path, component);
+		}
+		this.bindTasks(content, card, file);
+
+		const bar = pane.createDiv({ cls: "nyb-bar" });
+		const action = (label: string, focus: string, run: () => void, cta = false) => {
+			const b = bar.createEl("button", { text: label, cls: cta ? "mod-cta" : "", attr: { "data-focus": focus } });
+			b.addEventListener("click", run);
+		};
+		const message = doneMessage(text);
+		if (isDone) {
+			if (message) action("報告文をコピー", "main", () => copy(message), true);
+			action("戻す", "sub", () => void this.plugin.setProp(card, "status", "進行中"));
+		} else {
+			action("質問する", "sub", () => void this.plugin.ask(card));
+			action("完了にする", "main", () => {
+				this.selected = card.path;
+				void this.plugin.setProp(card, "status", DONE);
+			}, card.tasks.length > 0 && card.tasks.every((t) => t.done));
+		}
+	}
+
+	private bindTasks(content: HTMLElement, card: Card, file: TFile) {
 		const boxes = Array.from(content.querySelectorAll<HTMLInputElement>("input.task-list-item-checkbox"));
 		boxes.forEach((box, i) => {
 			const task = card.tasks[i];
@@ -375,7 +437,7 @@ class BoardView extends ItemView {
 				box.disabled = true;
 				return;
 			}
-			box.dataset.focus = `${card.path}#${i}`;
+			box.dataset.focus = `task${i}`;
 			box.addEventListener("click", (e) => {
 				e.stopPropagation();
 				let stale = false;
@@ -392,12 +454,17 @@ class BoardView extends ItemView {
 		});
 	}
 
-	private menu(card: Card): Menu {
+	private cardMenu(card: Card): Menu {
 		const menu = new Menu();
-		menu.addItem((i) => i.setTitle("ノートで開く").setIcon("file-text").onClick(() => void this.plugin.openNote(card.path)));
+		menu.addItem((i) => i.setTitle("ノートを開く").setIcon("file-text").onClick(() => void this.plugin.openNote(card.path)));
+		menu.addItem((i) => i.setTitle("報告文をコピー").setIcon("copy").onClick(async () => {
+			const file = this.app.vault.getAbstractFileByPath(card.path);
+			const message = file instanceof TFile ? doneMessage(await this.app.vault.cachedRead(file)) : "";
+			if (message) copy(message); else new Notice("このカードには報告文がありません。");
+		}));
 		menu.addSeparator();
 		for (const p of [1, 2, 3] as const) {
-			menu.addItem((i) => i.setTitle(`優先度: ${PRIORITY_LABEL[p]}`).setChecked(card.priority === p)
+			menu.addItem((i) => i.setTitle(PRIORITY_LABEL[p] ?? "").setChecked(card.priority === p)
 				.onClick(() => void this.plugin.setProp(card, "priority", p)));
 		}
 		menu.addSeparator();
@@ -406,6 +473,20 @@ class BoardView extends ItemView {
 		}
 		return menu;
 	}
+}
+
+/** 手順1つにつき1本の刻み。終わった分に色が付く */
+function drawTicks(el: HTMLElement, card: Card) {
+	if (!card.tasks.length) return;
+	const done = card.tasks.filter((t) => t.done).length;
+	const ticks = el.createSpan({ cls: "nyb-ticks", attr: { role: "img", "aria-label": `${card.tasks.length}個のうち${done}個が終わり` } });
+	for (const t of card.tasks) ticks.createSpan({ cls: t.done ? "is-done" : "" });
+}
+
+function copy(text: string) {
+	void navigator.clipboard.writeText(text).then(
+		() => new Notice("コピーしました。元の会話に貼ってください。"),
+		() => new Notice("コピーできませんでした。"));
 }
 
 class BoardSettings extends PluginSettingTab {

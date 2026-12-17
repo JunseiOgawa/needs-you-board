@@ -2,7 +2,7 @@
 
 AIエージェントが、**自分（人間）にしかできない作業**を1か所に積んでいくボード。Stripe や Cloudflare の設定、環境変数の登録、ログイン、レビューなどを、優先度順の縦1列で片づける。
 
-- **Obsidian プラグイン「自分の番」**: 左右のサイドバーか下に出す一覧。カードを開くと手順が読め、チェック、質問、完了がその場でできる。
+- **Obsidian プラグイン「自分の番」**: 左右のサイドバーか下に出す一覧。カードを押すと手順が出て、チェック、質問、完了がその場でできる。
 - **`board` スキル**: Claude Code、Codex、pi など、`SKILL.md` を読めるエージェントがカードを置くための決まり。
 - カードは「プロダクト＋目的」で1枚の Markdown。どのリポジトリで作業していても、同じ場所に置かれる。
 
@@ -24,4 +24,4 @@ AIエージェントが、**自分（人間）にしかできない作業**を1�
 | `main.js`、`manifest.json`、`styles.css` | Obsidian に入れるプラグイン本体 |
 | `src/` | プラグインのソース。`npm install` のあと `npm run build` で `main.js` を作る |
 
-「質問する」は [Agent Client](https://community.obsidian.md/plugins/agent-client) プラグインを使う。試作中で、Obsidian の実機と Windows での動作は、まだ確認できていない。
+「質問する」は [Agent Client](https://community.obsidian.md/plugins/agent-client) プラグインを使う。試作中。

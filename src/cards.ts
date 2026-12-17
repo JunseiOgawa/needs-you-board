@@ -117,3 +117,46 @@ export function doneMessage(text: string): string {
 		.join("\n")
 		.trim();
 }
+
+export interface Section {
+	heading: string;
+	text: string;
+}
+
+/** 本文を「## 見出し」ごとに分ける。コードの中の ## では分けない */
+export function sections(text: string): Section[] {
+	const out: Section[] = [{ heading: "", text: "" }];
+	let fence = "";
+	for (const line of body(text).split(/\r?\n/)) {
+		const f = FENCE.exec(line)?.[1];
+		if (fence) {
+			if (f && f[0] === fence[0] && f.length >= fence.length) fence = "";
+		} else if (f) {
+			fence = f;
+		} else if (/^## /.test(line)) {
+			out.push({ heading: line.slice(3).replace(/[*`]/g, "").trim(), text: "" });
+			continue;
+		}
+		const last = out[out.length - 1];
+		if (last) last.text += line + "\n";
+	}
+	return out.filter((s) => s.text.trim());
+}
+
+/** URL のすぐ後ろに続く日本語の括弧や句読点が、リンクに巻き込まれないようにする。コードの中は変えない */
+export function fenceLinks(text: string): string {
+	let fence = "";
+	return text.split("\n").map((line) => {
+		const f = FENCE.exec(line)?.[1];
+		if (fence) {
+			if (f && f[0] === fence[0] && f.length >= fence.length) fence = "";
+			return line;
+		}
+		if (f) {
+			fence = f;
+			return line;
+		}
+		return line.split(/(`+[^`]*`+)/).map((part, i) => i % 2 ? part
+			: part.replace(/(^|[^<(["'=])(https?:\/\/[^\s<>"'`)\]、。，．「」『』（）【】［］〈〉《》｛｝！？：；]+)(?=[、。，．「」『』（）【】［］〈〉《》｛｝！？：；])/g, "$1<$2>")).join("");
+	}).join("\n");
+}
