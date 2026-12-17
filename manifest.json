@@ -1,0 +1,9 @@
+{
+  "id": "needs-you-board",
+  "name": "Needs You Board",
+  "version": "0.2.0",
+  "minAppVersion": "1.8.7",
+  "description": "Shows the tasks only you can do, queued by your coding agents, as one prioritized list in the sidebar or below the editor.",
+  "author": "Ether",
+  "isDesktopOnly": false
+}

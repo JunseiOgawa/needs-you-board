@@ -1,0 +1,187 @@
+.nyb {
+	container-type: inline-size;
+}
+.view-content.nyb {
+	padding: 0 var(--size-4-2) var(--size-4-8);
+}
+.nyb-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-1);
+	background: var(--background-secondary);
+}
+.mod-root .nyb-head {
+	background: var(--background-primary);
+}
+.nyb-head-title {
+	font-weight: var(--font-semibold);
+}
+.nyb-count {
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.nyb-tools {
+	display: flex;
+	margin-inline-start: auto;
+}
+.nyb-tools button.clickable-icon,
+.nyb-actions button.clickable-icon {
+	box-shadow: none;
+	background: transparent;
+}
+.nyb-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-3);
+}
+.nyb-card {
+	--nyb-mark: var(--background-modifier-border-hover);
+	border: 1px solid var(--background-modifier-border);
+	border-inline-start: 3px solid var(--nyb-mark);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+}
+.mod-root .nyb-card {
+	background: var(--background-secondary);
+}
+.nyb-card.nyb-p1 {
+	--nyb-mark: var(--color-red);
+}
+.nyb-card.nyb-p2 {
+	--nyb-mark: var(--color-yellow);
+}
+.nyb-list-done .nyb-card {
+	--nyb-mark: var(--background-modifier-border);
+}
+.nyb-card button.nyb-row {
+	display: block;
+	width: 100%;
+	height: auto;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: inherit;
+	background: transparent;
+	box-shadow: none;
+	text-align: start;
+	white-space: normal;
+	line-height: var(--line-height-tight);
+	cursor: pointer;
+}
+.nyb-card button.nyb-row:hover {
+	background: var(--background-modifier-hover);
+}
+.nyb button:focus-visible {
+	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+.nyb-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.nyb-product {
+	font-weight: var(--font-semibold);
+}
+.nyb-p1 .nyb-priority {
+	color: var(--text-error);
+}
+.nyb-progress {
+	margin-inline-start: auto;
+	font-variant-numeric: tabular-nums;
+}
+.nyb-title {
+	margin-top: var(--size-2-1);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+	overflow-wrap: anywhere;
+}
+.nyb-list-done .nyb-title {
+	font-weight: var(--font-normal);
+	color: var(--text-muted);
+}
+.nyb-next {
+	display: -webkit-box;
+	margin-top: var(--size-2-2);
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
+.nyb-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-3);
+	padding: var(--size-2-2) var(--size-4-3) var(--size-4-2);
+}
+.nyb-actions button:not(.clickable-icon) {
+	gap: var(--size-2-2);
+	height: auto;
+	padding: var(--size-2-2) var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+}
+.nyb-actions button span {
+	display: inline-flex;
+}
+.nyb-actions svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+.nyb-body {
+	padding: 0 var(--size-4-3) var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-normal);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.nyb-body h2 {
+	margin-block: 1em 0.3em;
+	font-size: var(--font-ui-medium);
+}
+.nyb-body p,
+.nyb-body ul,
+.nyb-body ol {
+	margin-block: 0.4em;
+}
+.nyb-empty {
+	padding: var(--size-4-8) var(--size-4-4);
+	color: var(--text-muted);
+	text-align: center;
+}
+.nyb button.nyb-done-toggle {
+	justify-content: flex-start;
+	gap: var(--size-2-2);
+	width: 100%;
+	margin-top: var(--size-4-3);
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.nyb-done-toggle span {
+	display: inline-flex;
+}
+.nyb-status {
+	gap: var(--size-2-2);
+}
+.nyb-status-icon {
+	display: inline-flex;
+}
+.nyb-status.nyb-urgent {
+	color: var(--text-error);
+}
+/* 下に広く出したときは、読みやすい幅で中央に寄せる */
+@container (min-width: 900px) {
+	.nyb-root {
+		max-width: 820px;
+		margin-inline: auto;
+	}
+}

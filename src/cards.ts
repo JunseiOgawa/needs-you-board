@@ -1,0 +1,119 @@
+// カードの読み取り。Obsidian に依存しない処理だけを置く。
+
+export const DONE = "完了";
+export const STATUSES = ["未着手", "進行中", "レビュー待ち", DONE];
+export const PRIORITY_LABEL: Record<number, string> = { 1: "今すぐ", 2: "今週中", 3: "時間があるとき" };
+
+export interface Task {
+	line: number;
+	text: string;
+	raw: string;
+	done: boolean;
+}
+
+export interface Card {
+	path: string;
+	title: string;
+	product: string;
+	priority: 1 | 2 | 3;
+	status: string;
+	next: string;
+	created: string;
+	mtime: number;
+	tasks: Task[];
+}
+
+const TASK = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\]\s+)(.*)$/;
+const FENCE = /^\s*(?:>\s*)*(`{3,}|~{3,})/;
+
+/** コードの囲みとプロパティを除いた、チェック項目の一覧 */
+export function findTasks(text: string): Task[] {
+	const tasks: Task[] = [];
+	const lines = text.split("\n");
+	let fence = "";
+	let start = 0;
+	if (lines[0]?.trim() === "---") {
+		const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
+		if (end > 0) start = end + 1;
+	}
+	for (let i = start; i < lines.length; i++) {
+		const raw = (lines[i] ?? "").replace(/\r$/, "");
+		const f = FENCE.exec(raw)?.[1];
+		if (fence) {
+			if (f && f[0] === fence[0] && f.length >= fence.length) fence = "";
+			continue;
+		}
+		if (f) {
+			fence = f;
+			continue;
+		}
+		const m = TASK.exec(raw);
+		if (m) tasks.push({ line: i, raw, text: m[4] ?? "", done: m[2] !== " " });
+	}
+	return tasks;
+}
+
+/** 読んだ時から行が変わっていたら null を返し、別の項目を書き換えない */
+export function toggleTask(text: string, task: Task): string | null {
+	const lines = text.split("\n");
+	const line = lines[task.line];
+	if (line === undefined || line.replace(/\r$/, "") !== task.raw) return null;
+	lines[task.line] = line.replace(TASK, (_all, a: string, _mark: string, b: string, rest: string) =>
+		a + (task.done ? " " : "x") + b + rest);
+	return lines.join("\n");
+}
+
+const str = (v: unknown): string =>
+	typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : v instanceof Date ? v.toISOString().slice(0, 10) : "";
+
+export function toCard(path: string, mtime: number, props: Record<string, unknown>, text: string): Card {
+	const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
+	const product = str(props.product);
+	const p = Number(props.priority);
+	return {
+		path,
+		product,
+		title: product && name.startsWith(product + " ") ? name.slice(product.length + 1) : name,
+		priority: p === 1 || p === 2 ? p : 3,
+		status: str(props.status) || "未着手",
+		next: str(props.next),
+		created: str(props.created),
+		mtime,
+		tasks: findTasks(text),
+	};
+}
+
+export function sortOpen(cards: Card[]): Card[] {
+	return cards
+		.filter((c) => c.status !== DONE)
+		.sort((a, b) => a.priority - b.priority || a.created.localeCompare(b.created) || a.path.localeCompare(b.path));
+}
+
+export function sortDone(cards: Card[]): Card[] {
+	return cards.filter((c) => c.status === DONE).sort((a, b) => b.mtime - a.mtime);
+}
+
+/** 一覧に出す「次にやること」。手を付けたあとは、最初の未完了の項目を出す */
+export function nextStep(card: Card): string {
+	const plain = (s: string) => s.replace(/!?\[\[([^\]|]+\|)?([^\]]+)\]\]/g, "$2").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*`]/g, "");
+	const started = card.tasks.some((t) => t.done);
+	const first = card.tasks.find((t) => !t.done);
+	if (started) return first ? plain(first.text) : "全部チェック済み";
+	return card.next || (first ? plain(first.text) : "");
+}
+
+/** プロパティと最初の大見出しを除いた本文 */
+export function body(text: string): string {
+	return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replace(/^\s*# .*(\r?\n|$)/, "");
+}
+
+/** 「終わったら」にある、元の会話へ貼る文 */
+export function doneMessage(text: string): string {
+	const part = /^## 終わったら[ \t]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text)?.[1] ?? "";
+	return part
+		.split(/\r?\n/)
+		.filter((l) => /^\s*>/.test(l))
+		.map((l) => l.replace(/^\s*>\s?/, ""))
+		.join("\n")
+		.trim();
+}

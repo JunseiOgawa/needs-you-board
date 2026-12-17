@@ -2,9 +2,9 @@
 
 AIエージェントが、**自分（人間）にしかできない作業**を1か所に積んでいくボード。Stripe や Cloudflare の設定、環境変数の登録、ログイン、レビューなどを、優先度順の縦1列で片づける。
 
-- カードは「プロダクト＋目的」で1枚の Markdown。開く画面、押す場所、確認方法、背景まで書かれる。
-- どのリポジトリで作業していても、同じボードに置かれる。
-- Claude Code、Codex、pi など、`SKILL.md` を読めるツールで使う。一覧の表示には Obsidian の Bases を使う。
+- **Obsidian プラグイン「自分の番」**: 左右のサイドバーか下に出す一覧。カードを開くと手順が読め、チェック、質問、完了がその場でできる。
+- **`board` スキル**: Claude Code、Codex、pi など、`SKILL.md` を読めるエージェントがカードを置くための決まり。
+- カードは「プロダクト＋目的」で1枚の Markdown。どのリポジトリで作業していても、同じ場所に置かれる。
 
 ## 入れ方・更新
 
@@ -19,9 +19,9 @@ AIエージェントが、**自分（人間）にしかできない作業**を1�
 | ファイル | 役割 |
 |---|---|
 | `board/SETUP.md` | セットアップ、更新、状態の確認 |
-| `board/SKILL.md` | カードを置く基準と書き方 |
-| `board/references/` | カードのひな形、GitHub 経由で置く手順 |
-| `board/assets/ボード.md` | Obsidian 用の一覧 |
+| `board/SKILL.md`、`board/references/` | カードを置く基準、ひな形、GitHub 経由の手順 |
 | `board/scripts/check_card.py` | 書式と、キーの混入の検査 |
+| `main.js`、`manifest.json`、`styles.css` | Obsidian に入れるプラグイン本体 |
+| `src/` | プラグインのソース。`npm install` のあと `npm run build` で `main.js` を作る |
 
-試作中。Windows での動作は、まだ確認できていない。
+「質問する」は [Agent Client](https://community.obsidian.md/plugins/agent-client) プラグインを使う。試作中で、Obsidian の実機と Windows での動作は、まだ確認できていない。
