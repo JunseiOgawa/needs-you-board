@@ -17,35 +17,41 @@
 }
 .nyb-root.is-wide .nyb-list {
 	flex: 0 0 300px;
-	border-inline-end: 1px solid var(--background-modifier-border);
+	border-inline-end: 1px solid var(--background-modifier-border-hover);
 }
 
 /* ---- 一覧 ---- */
 .nyb-list {
 	position: relative;
-	padding: var(--size-4-3) var(--size-4-2) var(--size-4-8);
+	padding-block-end: var(--size-4-8);
 }
 .nyb .nyb-place {
 	position: absolute;
-	inset-block-start: var(--size-4-2);
+	inset-block-start: var(--size-2-1);
 	inset-inline-end: var(--size-4-2);
+	z-index: 1;
 }
 .nyb .nyb-group {
-	margin: var(--size-4-5) var(--size-4-2) var(--size-2-2);
-	font-size: var(--font-ui-smaller);
+	margin: 0;
+	padding: var(--size-4-2) var(--size-4-4);
+	border-block-end: 1px solid var(--background-modifier-border-hover);
+	background: var(--background-primary);
+	font-size: var(--font-ui-small);
 	font-weight: var(--font-normal);
 	line-height: var(--line-height-tight);
-	color: var(--text-muted);
+	color: var(--text-normal);
 }
-.nyb-place + .nyb-group {
-	margin-block-start: var(--size-2-2);
+.mod-root .nyb .nyb-group {
+	background: var(--background-secondary);
 }
 .nyb button.nyb-row {
 	display: block;
 	width: 100%;
 	height: auto;
-	padding: var(--size-4-2);
-	border-radius: var(--radius-s);
+	padding: var(--size-4-3) var(--size-4-4);
+	border: 0;
+	border-block-end: 1px solid var(--background-modifier-border-hover);
+	border-radius: 0;
 	background: transparent;
 	box-shadow: none;
 	text-align: start;
@@ -110,10 +116,12 @@
 	display: flex;
 	justify-content: flex-start;
 	gap: var(--size-2-1);
+	width: 100%;
 	height: auto;
-	padding: var(--size-2-1) 0;
-	background: transparent;
+	border-width: 0 0 1px;
+	border-radius: 0;
 	box-shadow: none;
+	color: var(--text-muted);
 }
 .nyb button.nyb-done-toggle:hover {
 	color: var(--text-normal);
@@ -159,6 +167,9 @@
 	inset-inline-end: 0;
 	background: transparent;
 }
+.nyb-root.is-wide .nyb-section {
+	margin-inline-end: 0;
+}
 .nyb-root.is-wide .nyb-article {
 	padding-block-start: var(--size-4-3);
 	padding-inline-end: var(--size-4-12);
@@ -196,8 +207,11 @@
 	--list-spacing: 0.35em;
 	--p-spacing: 0.6em;
 }
+/* 見出しごとの線は、左右の余白をまたいで端まで引く */
 .nyb-section {
-	margin-block-start: var(--size-4-5);
+	margin: var(--size-4-4) calc(-1 * var(--size-4-4)) 0;
+	padding: var(--size-4-3) var(--size-4-4) 0;
+	border-block-start: 1px solid var(--background-modifier-border-hover);
 }
 .nyb-section > summary {
 	display: flex;
@@ -223,8 +237,8 @@
 .nyb-section[open] > summary::after {
 	transform: translateY(-2px) rotate(45deg);
 }
-.nyb-section:not([open]) + .nyb-section:not([open]) {
-	margin-block-start: var(--size-2-2);
+.nyb-section:not([open]) + .nyb-section {
+	margin-block-start: var(--size-4-3);
 }
 .nyb-section > div > :first-child {
 	margin-block-start: var(--size-2-2);
@@ -266,7 +280,7 @@
 	flex: none;
 	gap: var(--size-4-2);
 	padding: var(--size-4-2) var(--size-4-4);
-	border-block-start: 1px solid var(--background-modifier-border);
+	border-block-start: 1px solid var(--background-modifier-border-hover);
 	background: var(--background-secondary);
 }
 /* 中央の下に出したときは、地の色が違う */
