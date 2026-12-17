@@ -287,7 +287,8 @@ var BoardView = class extends import_obsidian.ItemView {
     super(leaf);
     this.plugin = plugin;
     this.navigation = false;
-    this.open = /* @__PURE__ */ new Set();
+    // open や close は Obsidian の画面が内部で使う名前なので、ここの変数名にしない
+    this.expanded = /* @__PURE__ */ new Set();
     this.showDone = false;
     this.rendered = null;
     this.drawId = 0;
@@ -372,7 +373,7 @@ var BoardView = class extends import_obsidian.ItemView {
     for (const card of done.slice(0, 30)) await this.drawCard(list, card, component);
   }
   async drawCard(list, card, component) {
-    const isOpen = this.open.has(card.path);
+    const isOpen = this.expanded.has(card.path);
     const el = list.createDiv({ cls: `nyb-card nyb-p${card.priority}`, attr: { "data-path": card.path } });
     el.toggleClass("is-open", isOpen);
     const row = el.createEl("button", { cls: "nyb-row", attr: { "aria-expanded": String(isOpen), "data-focus": card.path } });
@@ -386,15 +387,21 @@ var BoardView = class extends import_obsidian.ItemView {
     const next = nextStep(card);
     if (next && !isOpen && card.status !== DONE) row.createDiv({ cls: "nyb-next", text: next });
     row.addEventListener("click", () => {
-      if (isOpen) this.open.delete(card.path);
-      else this.open.add(card.path);
+      if (isOpen) this.expanded.delete(card.path);
+      else this.expanded.add(card.path);
       void this.draw();
     });
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       this.menu(card).showAtMouseEvent(e);
     });
-    if (isOpen) await this.drawBody(el, card, component);
+    if (!isOpen) return;
+    try {
+      await this.drawBody(el, card, component);
+    } catch (e) {
+      console.error("needs-you-board", e);
+      el.createDiv({ cls: "nyb-empty", text: "\u3053\u306E\u30AB\u30FC\u30C9\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u300C\u30CE\u30FC\u30C8\u3067\u958B\u304F\u300D\u3067\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002" });
+    }
   }
   async drawBody(el, card, component) {
     const file = this.app.vault.getAbstractFileByPath(card.path);

@@ -214,7 +214,8 @@ function shrink(leaf: WorkspaceLeaf) {
 
 class BoardView extends ItemView {
 	navigation = false;
-	private open = new Set<string>();
+	// open や close は Obsidian の画面が内部で使う名前なので、ここの変数名にしない
+	private expanded = new Set<string>();
 	private showDone = false;
 	private rendered: Component | null = null;
 	private drawId = 0;
@@ -307,7 +308,7 @@ class BoardView extends ItemView {
 	}
 
 	private async drawCard(list: HTMLElement, card: Card, component: Component) {
-		const isOpen = this.open.has(card.path);
+		const isOpen = this.expanded.has(card.path);
 		const el = list.createDiv({ cls: `nyb-card nyb-p${card.priority}`, attr: { "data-path": card.path } });
 		el.toggleClass("is-open", isOpen);
 
@@ -322,11 +323,17 @@ class BoardView extends ItemView {
 		const next = nextStep(card);
 		if (next && !isOpen && card.status !== DONE) row.createDiv({ cls: "nyb-next", text: next });
 		row.addEventListener("click", () => {
-			if (isOpen) this.open.delete(card.path); else this.open.add(card.path);
+			if (isOpen) this.expanded.delete(card.path); else this.expanded.add(card.path);
 			void this.draw();
 		});
 		row.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(card).showAtMouseEvent(e); });
-		if (isOpen) await this.drawBody(el, card, component);
+		if (!isOpen) return;
+		try {
+			await this.drawBody(el, card, component);
+		} catch (e) {
+			console.error("needs-you-board", e);
+			el.createDiv({ cls: "nyb-empty", text: "このカードを表示できませんでした。「ノートで開く」で確認してください。" });
+		}
 	}
 
 	private async drawBody(el: HTMLElement, card: Card, component: Component) {
